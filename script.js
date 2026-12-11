@@ -439,40 +439,54 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 // =============================================================================
-// LAST.FM TOP ALBUMS — about me page
+// TOP ALBUMS — about me page (ListenBrainz; replaced Last.fm, whose read API went Pro-only)
 // =============================================================================
 (function () {
   const grid = document.getElementById('lastfm-grid');
   if (!grid) return;
 
-  const API_KEY = '81bc1abbca95c1e9ab91b580f3e42457';
-  const USER    = 'samuelgarvens';
-  const URL     = `https://ws.audioscrobbler.com/2.0/?method=user.gettopalbums&user=${USER}&period=1month&limit=9&api_key=${API_KEY}&format=json`;
+  const USER  = 'sgarvens'; // ListenBrainz username
+  const label = document.querySelector('.lastfm-period');
+  const col   = grid.closest('.aboutme__right-col');
+  const hide  = () => { if (col) col.style.display = 'none'; else grid.style.display = 'none'; };
+  const esc   = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  fetch(URL)
-    .then(r => r.json())
-    .then(data => {
-      const albums = data.topalbums && data.topalbums.album;
-      if (!albums || !albums.length) return;
+  // Ask for extra so albums without cover art can be skipped and the grid still fills 9.
+  const load = range =>
+    fetch(`https://api.listenbrainz.org/1/stats/user/${encodeURIComponent(USER)}/release-groups?range=${range}&count=25`)
+      .then(r => (r.status === 200 ? r.json() : null))
+      .then(d => ((d && d.payload && d.payload.release_groups) || []).filter(a => a.caa_id && a.caa_release_mbid).slice(0, 9));
 
+  load('this_month')
+    .then(albums => {
+      if (albums.length >= 9) return albums;
+      // Early in the month there isn't enough data yet: fall back to the previous period.
+      return load('month').then(prev => {
+        if (prev.length > albums.length) {
+          if (label) label.textContent = 'Recent top albums';
+          return prev;
+        }
+        return albums;
+      });
+    })
+    .then(albums => {
+      if (!albums.length) return hide();
       grid.innerHTML = '';
-      albums.slice(0, 9).forEach(album => {
-        const img = album.image.find(i => i.size === 'extralarge') || album.image[album.image.length - 1];
-        const src = img && img['#text'] ? img['#text'] : '';
-
+      albums.forEach(album => {
+        const src = `https://coverartarchive.org/release/${album.caa_release_mbid}/${album.caa_id}-500.jpg`;
         const el = document.createElement('div');
         el.className = 'lastfm-album';
         el.innerHTML = `
-          <img src="${src}" alt="${album.name}" loading="lazy">
+          <img src="${src}" alt="${esc(album.release_group_name)}" loading="lazy">
           <div class="lastfm-album__info">
-            <span class="lastfm-album__name">${album.name}</span>
-            <span class="lastfm-album__artist">${album.artist.name}</span>
-            <span class="lastfm-album__plays">${Number(album.playcount).toLocaleString()} plays</span>
+            <span class="lastfm-album__name">${esc(album.release_group_name)}</span>
+            <span class="lastfm-album__artist">${esc(album.artist_name)}</span>
+            <span class="lastfm-album__plays">${Number(album.listen_count).toLocaleString()} plays</span>
           </div>`;
         grid.appendChild(el);
       });
     })
-    .catch(() => { grid.style.display = 'none'; });
+    .catch(hide);
 })();
 
 // =============================================================================
